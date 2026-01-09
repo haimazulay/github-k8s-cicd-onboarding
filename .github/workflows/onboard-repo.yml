@@ -1,0 +1,162 @@
+name: "Onboard repository to Kubernetes CI/CD"
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: "Full repository name (owner/repo), e.g. haimazulay/my-service"
+        required: true
+        type: string
+      base_branch:
+        description: "Base branch to open the PR against"
+        required: false
+        type: string
+        default: "main"
+
+env:
+  TEMPLATES_REPO: haimazulay/github-k8s-cicd-templates
+
+jobs:
+  onboard:
+    name: "Copy CI/CD callers + Helm chart and open PR"
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: "Checkout onboarding repository"
+        uses: actions/checkout@v4
+
+      - name: "Checkout templates repository"
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TEMPLATES_REPO }}
+          path: templates-repo
+
+      - name: "Clone target repository"
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "GH_TOKEN secret is missing"; exit 1
+          fi
+
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}" target-repo
+
+      - name: "Create onboarding branch"
+        id: vars
+        run: |
+          TS=$(date +'%Y%m%d-%H%M%S')
+          BRANCH="ci-cd-onboarding-${TS}"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+
+          cd target-repo
+          git checkout -b "${BRANCH}"
+
+      - name: "Copy Helm chart"
+        run: |
+          mkdir -p target-repo/helm
+          if [ ! -d "target-repo/helm/app-chart" ]; then
+            cp -R templates-repo/helm/app-chart target-repo/helm/
+          else
+            echo "Helm chart already exists in target repo. Skipping chart copy."
+          fi
+
+      - name: "Add CI/CD caller workflows (L1/L2/L3)"
+        run: |
+          mkdir -p target-repo/.github/workflows
+
+          cat > target-repo/.github/workflows/l1-pr.yml <<'EOF'
+          name: "L1 - PR"
+
+          on:
+            pull_request:
+              branches: [ main ]
+
+          jobs:
+            call-l1:
+              uses: haimazulay/github-k8s-cicd-templates/.github/workflows/l1-pr-build-and-package.yml@main
+              secrets: inherit
+          EOF
+
+          cat > target-repo/.github/workflows/l2-push.yml <<'EOF'
+          name: "L2 - Push"
+
+          on:
+            push:
+              branches:
+                - main
+                - develop
+                - "feature/**"
+                - "hotfix/**"
+
+          jobs:
+            call-l2:
+              uses: haimazulay/github-k8s-cicd-templates/.github/workflows/l2-push-validate-and-build.yml@main
+              secrets: inherit
+          EOF
+
+          cat > target-repo/.github/workflows/l3-merge.yml <<'EOF'
+          name: "L3 - Deploy"
+
+          on:
+            push:
+              branches: [ main ]
+
+          jobs:
+            call-l3:
+              uses: haimazulay/github-k8s-cicd-templates/.github/workflows/l3-merge-deploy.yml@main
+              secrets: inherit
+          EOF
+
+        # The target repository only receives thin "caller" workflows.
+        # The actual CI/CD logic stays centralized inside the templates repository.
+
+      - name: "Commit and push changes"
+        env:
+          BRANCH: ${{ steps.vars.outputs.branch }}
+        run: |
+          cd target-repo
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add .
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit. Exiting."
+            exit 0
+          fi
+
+          git commit -m "Onboard repository to Kubernetes CI/CD templates"
+          git push origin "${BRANCH}"
+
+      - name: "Create Pull Request"
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          BRANCH: ${{ steps.vars.outputs.branch }}
+        run: |
+          api_url="https://api.github.com/repos/${TARGET_REPO}/pulls"
+
+          title="Onboard repository to Kubernetes CI/CD"
+          body="This PR adds CI/CD caller workflows (L1/L2/L3) and a base Helm chart from the shared templates repository."
+
+          payload=$(cat <<EOF
+          {
+            "title": "$title",
+            "body": "$body",
+            "head": "$BRANCH",
+            "base": "$BASE_BRANCH"
+          }
+          EOF
+          )
+
+          curl -sS -X POST "$api_url" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            --data "$payload"
