@@ -37,7 +37,7 @@ jobs:
 
       - name: "Clone target repository"
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.ONBOARDING_TOKEN}}
           TARGET_REPO: ${{ inputs.target_repo }}
         run: |
           if [ -z "${GH_TOKEN}" ]; then
@@ -136,7 +136,7 @@ jobs:
 
       - name: "Create Pull Request"
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.ONBOARDING_TOKEN }}
           TARGET_REPO: ${{ inputs.target_repo }}
           BASE_BRANCH: ${{ inputs.base_branch }}
           BRANCH: ${{ steps.vars.outputs.branch }}
