@@ -36,8 +36,9 @@ jobs:
           path: templates-repo
 
       - name: "Clone target repository"
+        id: norm
         env:
-          GH_TOKEN: ${{ secrets.ONBOARDING_TOKEN}}
+          GH_TOKEN: ${{ secrets.ONBOARDING_TOKEN }}
           TARGET_REPO: ${{ inputs.target_repo }}
         run: |
           if [ -z "${GH_TOKEN}" ]; then
@@ -47,8 +48,9 @@ jobs:
           TARGET_REPO_CLEAN=$(echo "${TARGET_REPO}" | sed 's#^https\?://github.com/##' | sed 's#/$##' | xargs)
           echo "Using target repo: '${TARGET_REPO_CLEAN}'"
 
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO_CLEAN}.git" target-repo
+          echo "target_repo=${TARGET_REPO_CLEAN}" >> "$GITHUB_OUTPUT"
 
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO_CLEAN}.git" target-repo
 
       - name: "Create onboarding branch"
         id: vars
@@ -126,7 +128,7 @@ jobs:
 
       - name: "Commit and push changes"
         env:
-          BRANCH: ${{ steps.branch.outputs.branch }}
+          BRANCH: ${{ steps.vars.outputs.branch }}
         run: |
           cd target-repo
 
@@ -150,11 +152,19 @@ jobs:
 
       - name: "Create Pull Request"
         if: env.NO_CHANGES != 'true'
-        id: pr
         env:
           GH_TOKEN: ${{ secrets.ONBOARDING_TOKEN }}
           TARGET_REPO: ${{ steps.norm.outputs.target_repo }}
-          BASE_BRANCH: ${{ steps.repo.outputs.default_branch }}
-          BRANCH: ${{ steps.branch.outputs.branch }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          BRANCH: ${{ steps.vars.outputs.branch }}
         run: |
-          # ... (same PR creation code as you already have)
+          cd target-repo
+
+          gh auth status
+
+          gh pr create \
+            --repo "${TARGET_REPO}" \
+            --base "${BASE_BRANCH}" \
+            --head "${BRANCH}" \
+            --title "Onboard repository to Kubernetes CI/CD templates" \
+            --body "This PR adds CI/CD caller workflows (L1/L2/L3) and a Helm chart."
