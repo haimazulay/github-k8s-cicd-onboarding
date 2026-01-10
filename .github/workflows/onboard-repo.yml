@@ -44,7 +44,11 @@ jobs:
             echo "GH_TOKEN secret is missing"; exit 1
           fi
 
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}" target-repo
+          TARGET_REPO_CLEAN=$(echo "${TARGET_REPO}" | sed 's#^https\?://github.com/##' | sed 's#/$##' | xargs)
+          echo "Using target repo: '${TARGET_REPO_CLEAN}'"
+
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO_CLEAN}.git" target-repo
+
 
       - name: "Create onboarding branch"
         id: vars
