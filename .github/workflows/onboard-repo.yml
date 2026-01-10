@@ -57,20 +57,14 @@ jobs:
       - name: "Create onboarding branch"
         id: vars
         run: |
-          BRANCH="ci-cd-onboarding"
+          TS=$(date +'%Y%m%d-%H%M%S')
+          BRANCH="ci-cd-onboarding-${TS}"
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
 
           cd target-repo
-          # Fetch all branches to ensure we know about origin/ci-cd-onboarding if it exists
-          git fetch origin
+          git checkout -b "${BRANCH}"
 
-          if git show-ref --verify --quiet "refs/remotes/origin/${BRANCH}"; then
-            echo "Branch ${BRANCH} exists on remote. Checking it out..."
-            git checkout -B "${BRANCH}" "origin/${BRANCH}"
-          else
-            echo "Branch ${BRANCH} does not exist. Creating new..."
-            git checkout -b "${BRANCH}"
-          fi
+          echo "Using branch: ${BRANCH}"
 
       - name: "Copy Helm chart"
         run: |
@@ -135,6 +129,19 @@ jobs:
 
         # The target repository only receives thin "caller" workflows.
         # The actual CI/CD logic stays centralized inside the templates repository.
+
+      - name: "Show changes before commit"
+        run: |
+          cd target-repo
+
+          echo "== Git status =="
+          git status --porcelain
+
+          echo "== Workflows =="
+          ls -la .github/workflows || true
+
+          echo "== Helm chart =="
+          ls -la helm/app-chart || true
 
       - name: "Commit and push changes"
         env:
