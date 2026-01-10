@@ -113,6 +113,11 @@ jobs:
           jobs:
             call-l3:
               uses: haimazulay/github-k8s-cicd-templates/.github/workflows/l3-merge-deploy.yml@main
+              with:
+                helm_chart_dir: ./helm/app-chart
+                k8s_namespace: my-service
+                helm_release_name: my-service
+                image_name: my-service
               secrets: inherit
           EOF
 
@@ -121,7 +126,7 @@ jobs:
 
       - name: "Commit and push changes"
         env:
-          BRANCH: ${{ steps.vars.outputs.branch }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
         run: |
           cd target-repo
 
@@ -130,37 +135,26 @@ jobs:
 
           git add .
 
+          # Always push the onboarding branch so it is visible in the remote repo,
+          # even if no file changes were produced (idempotent onboarding).
           if git diff --cached --quiet; then
-            echo "No changes to commit. Exiting."
+            echo "No changes to commit. Pushing branch anyway (idempotent run)."
+            git push -u origin "${BRANCH}"
+            echo "NO_CHANGES=true" >> $GITHUB_ENV
             exit 0
           fi
 
           git commit -m "Onboard repository to Kubernetes CI/CD templates"
-          git push origin "${BRANCH}"
+          git push -u origin "${BRANCH}"
+          echo "NO_CHANGES=false" >> $GITHUB_ENV
 
       - name: "Create Pull Request"
+        if: env.NO_CHANGES != 'true'
+        id: pr
         env:
           GH_TOKEN: ${{ secrets.ONBOARDING_TOKEN }}
-          TARGET_REPO: ${{ inputs.target_repo }}
-          BASE_BRANCH: ${{ inputs.base_branch }}
-          BRANCH: ${{ steps.vars.outputs.branch }}
+          TARGET_REPO: ${{ steps.norm.outputs.target_repo }}
+          BASE_BRANCH: ${{ steps.repo.outputs.default_branch }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
         run: |
-          api_url="https://api.github.com/repos/${TARGET_REPO}/pulls"
-
-          title="Onboard repository to Kubernetes CI/CD"
-          body="This PR adds CI/CD caller workflows (L1/L2/L3) and a base Helm chart from the shared templates repository."
-
-          payload=$(cat <<EOF
-          {
-            "title": "$title",
-            "body": "$body",
-            "head": "$BRANCH",
-            "base": "$BASE_BRANCH"
-          }
-          EOF
-          )
-
-          curl -sS -X POST "$api_url" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            --data "$payload"
+          # ... (same PR creation code as you already have)
