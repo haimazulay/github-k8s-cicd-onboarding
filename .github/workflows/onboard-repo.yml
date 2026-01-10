@@ -55,12 +55,20 @@ jobs:
       - name: "Create onboarding branch"
         id: vars
         run: |
-          TS=$(date +'%Y%m%d-%H%M%S')
-          BRANCH="ci-cd-onboarding-${TS}"
+          BRANCH="ci-cd-onboarding"
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
 
           cd target-repo
-          git checkout -b "${BRANCH}"
+          # Fetch all branches to ensure we know about origin/ci-cd-onboarding if it exists
+          git fetch origin
+
+          if git show-ref --verify --quiet "refs/remotes/origin/${BRANCH}"; then
+            echo "Branch ${BRANCH} exists on remote. Checking it out..."
+            git checkout -B "${BRANCH}" "origin/${BRANCH}"
+          else
+            echo "Branch ${BRANCH} does not exist. Creating new..."
+            git checkout -b "${BRANCH}"
+          fi
 
       - name: "Copy Helm chart"
         run: |
@@ -141,13 +149,13 @@ jobs:
           # even if no file changes were produced (idempotent onboarding).
           if git diff --cached --quiet; then
             echo "No changes to commit. Pushing branch anyway (idempotent run)."
-            git push -u origin "${BRANCH}"
+            git push -u origin HEAD
             echo "NO_CHANGES=true" >> $GITHUB_ENV
             exit 0
           fi
 
           git commit -m "Onboard repository to Kubernetes CI/CD templates"
-          git push -u origin "${BRANCH}"
+          git push -u origin HEAD
           echo "NO_CHANGES=false" >> $GITHUB_ENV
 
       - name: "Create Pull Request"
@@ -161,6 +169,14 @@ jobs:
           cd target-repo
 
           gh auth status
+
+          # Check if PR already exists
+          EXISTING_PR=$(gh pr list --head "${BRANCH}" --base "${BASE_BRANCH}" --json url --jq '.[0].url')
+
+          if [ -n "${EXISTING_PR}" ]; then
+            echo "PR already exists: ${EXISTING_PR}"
+            exit 0
+          fi
 
           gh pr create \
             --repo "${TARGET_REPO}" \
