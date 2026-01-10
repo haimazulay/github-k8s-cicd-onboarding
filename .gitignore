@@ -1,0 +1,18 @@
+# General
+.DS_Store
+*.log
+
+# Dependencies
+node_modules/
+.venv/
+
+# IDEs
+.vscode/
+.idea/
+
+# Repository Cloning (Temporary)
+target-repo/
+templates-repo/
+
+# Helm
+*.tgz
